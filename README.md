@@ -172,8 +172,10 @@ The pak has two screens.
 
 ### Main screen — the list of links
 
-Checking starts as soon as the pak opens, one link after another. Each line
-shows the link name and its status (the mode is on the detail screen):
+Checking starts as soon as the pak opens, one link after another. Opened
+right after boot or after waking the device, the pak first waits for Wi-Fi
+(title "Waiting for network…", 30 s at most) instead of failing every link.
+Each line shows the link name and its status (the mode is on the detail screen):
 
 | Status                          | Meaning                                       |
 |---------------------------------|-----------------------------------------------|

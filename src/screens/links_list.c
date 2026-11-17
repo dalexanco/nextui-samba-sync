@@ -243,7 +243,9 @@ void LinksList_render(SDL_Surface *screen, int show_setting)
 
 	QueueMode mode = sync_queue_mode();
 	char title[64];
-	if (mode == QUEUE_SYNCING)
+	if (sync_queue_waiting_network())
+		snprintf(title, sizeof(title), "Waiting for network…");
+	else if (mode == QUEUE_SYNCING)
 		snprintf(title, sizeof(title), "Syncing %d/%d", sync_queue_sync_position(), sync_queue_sync_total());
 	else if (sync_queue_sync_finished())
 		snprintf(title, sizeof(title), "Sync finished");

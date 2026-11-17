@@ -19,6 +19,7 @@ typedef struct SmbFile SmbFile;
 
 typedef enum {
 	SMB_OK = 0,
+	SMB_ERR_NO_NETWORK,      // the device itself has no route (Wi-Fi off, or not up yet)
 	SMB_ERR_UNREACHABLE,     // no answer from host:port (down, wrong IP, other network, timeout)
 	SMB_ERR_AUTH,            // server refused the credentials
 	SMB_ERR_SHARE_NOT_FOUND, // no such share on this server
@@ -31,6 +32,11 @@ typedef enum {
 // Short label for an error, as shown on the main screen
 // ("Server unreachable").
 const char *smb_error_label(SmbError error);
+
+// Whether the device has a default route -- i.e. Wi-Fi is connected and
+// DHCP has completed. Cheap (reads /proc/net/route), so it can be polled.
+// True where that file doesn't exist (desktop build): no way to tell there.
+bool smb_network_ready(void);
 
 // Connects to server->host:server->port and tree-connects `share`,
 // authenticating with server->username/password/domain (NTLM or guest --

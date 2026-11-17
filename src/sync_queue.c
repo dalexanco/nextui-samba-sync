@@ -3,6 +3,15 @@
 #include "defines.h" // api.h needs the platform defines first
 #include "api.h"
 #include "sync_queue.h"
+#include "smb_client.h"
+
+// How long a run waits for the network before giving it a go anyway (and
+// failing each link with "No network"). Launched right after boot or after
+// waking from sleep, the pak beats Wi-Fi: association, then DHCP, take a
+// few tens of seconds -- every check used to fail with "Network is
+// unreachable" while the network came up a moment later.
+#define NETWORK_WAIT_MS 30000
+#define NETWORK_POLL_MS 250
 
 static LinkPhase phases[MAX_LINKS];
 static LinkCheck checks[MAX_LINKS];
@@ -13,6 +22,8 @@ static int current = 0; // index of the link being processed by the current run
 static int sync_total = 0;
 static int sync_position = 0;
 static bool sync_finished = false;
+static bool waiting_network = false;
+static uint32_t network_wait_start = 0;
 
 static bool isValid(int index)
 {
@@ -29,6 +40,26 @@ void sync_queue_reload(void)
 	}
 	mode = QUEUE_IDLE;
 	sync_finished = false;
+	waiting_network = false;
+}
+
+// Every run starts by waiting for the network, see NETWORK_WAIT_MS. No wait
+// at all when it is already up.
+static void startNetworkWait(void)
+{
+	waiting_network = !smb_network_ready();
+	network_wait_start = SDL_GetTicks();
+}
+
+// Returns true while the run must keep waiting for the network.
+static bool tickNetworkWait(void)
+{
+	static uint32_t last_poll = 0;
+	uint32_t now = SDL_GetTicks();
+	if (now - last_poll < NETWORK_POLL_MS) return true;
+	last_poll = now;
+	if (smb_network_ready() || now - network_wait_start >= NETWORK_WAIT_MS) waiting_network = false;
+	return waiting_network;
 }
 
 // First link at or after `from` still waiting in `pending`, or the link count.
@@ -46,6 +77,7 @@ void sync_queue_check_all(void)
 		phases[i] = isValid(i) ? LINK_PHASE_CHECK_PENDING : LINK_PHASE_IDLE;
 	current = nextPending(0, LINK_PHASE_CHECK_PENDING);
 	mode = current < sync_config_link_count() ? QUEUE_CHECKING : QUEUE_IDLE;
+	if (mode == QUEUE_CHECKING) startNetworkWait();
 }
 
 // A sync is the one thing this pak does that is not a menu: SMB2 packet
@@ -80,7 +112,10 @@ static void startSync(int only)
 	}
 	current = nextPending(0, LINK_PHASE_SYNC_PENDING);
 	mode = current < sync_config_link_count() ? QUEUE_SYNCING : QUEUE_IDLE;
-	if (mode == QUEUE_SYNCING) beginSyncRun();
+	if (mode == QUEUE_SYNCING) {
+		beginSyncRun();
+		startNetworkWait();
+	}
 }
 
 void sync_queue_sync_all(void)
@@ -148,6 +183,10 @@ static bool tickSync(void)
 
 bool sync_queue_tick(void)
 {
+	if (mode != QUEUE_IDLE && waiting_network) {
+		// Redraw once the wait is over, to drop "Waiting for network…".
+		return !tickNetworkWait();
+	}
 	if (mode == QUEUE_CHECKING) return tickCheck();
 	if (mode == QUEUE_SYNCING) return tickSync();
 	return false;
@@ -176,6 +215,11 @@ void sync_queue_cancel(void)
 		endSyncRun();
 	}
 	mode = QUEUE_IDLE;
+}
+
+bool sync_queue_waiting_network(void)
+{
+	return mode != QUEUE_IDLE && waiting_network;
 }
 
 QueueMode sync_queue_mode(void)

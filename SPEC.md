@@ -166,6 +166,12 @@ Samba Sync
 X  Check   Y  Details   A  Sync   B  Quit
 ```
 
+**Waiting for the network**: every run (the check on open, X, a sync) first makes sure the device
+has a network route. If not — the pak opened right after boot or after waking from sleep, while
+Wi-Fi is still associating and getting its address — the title shows `Waiting for network…` and
+the run waits up to 30 s. Past that it goes ahead anyway and each link fails with
+`No network (Wi-Fi off?)` rather than the misleading `Server unreachable`.
+
 **Possible statuses of a link** (right-hand column):
 - `Waiting` — not checked yet.
 - `Checking…` — connecting and comparing.

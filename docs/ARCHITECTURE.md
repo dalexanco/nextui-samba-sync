@@ -129,7 +129,9 @@ Error rules:
 Sits above `sync_engine`, walks the valid links in sequence, in check or sync
 mode — every valid link (`sync_queue_sync_all`), or a single one
 (`sync_queue_sync_one`, the retry from screen 2). A failure never stops the
-queue. Moving a link to `CHECKING`/`SYNCING`
+queue. Every run starts by polling `smb_network_ready()` (a default route in
+`/proc/net/route`) for up to `NETWORK_WAIT_MS`: launched right after boot or
+wake, the pak used to beat DHCP and fail every link with `ENETUNREACH`. Moving a link to `CHECKING`/`SYNCING`
 takes a tick of its own, so the screen shows "Checking…" **before** the
 blocking call. Keeps, per link, the display phase, the latest `LinkCheck` and
 the latest `LinkState`.

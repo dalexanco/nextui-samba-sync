@@ -28,6 +28,7 @@ const char *smb_error_label(SmbError error)
 {
 	switch (error) {
 	case SMB_OK: return "";
+	case SMB_ERR_NO_NETWORK: return "No network (Wi-Fi off?)";
 	case SMB_ERR_UNREACHABLE: return "Server unreachable";
 	case SMB_ERR_AUTH: return "Authentication refused";
 	case SMB_ERR_SHARE_NOT_FOUND: return "Share not found";
@@ -61,7 +62,7 @@ static SmbError lastError(struct smb2_context *smb2, const char *what, const cha
 	case SMB2_STATUS_CONNECTION_DISCONNECTED:
 	case SMB2_STATUS_CONNECTION_RESET:
 	case SMB2_STATUS_CONNECTION_ABORTED:
-		return SMB_ERR_UNREACHABLE;
+		return smb_network_ready() ? SMB_ERR_UNREACHABLE : SMB_ERR_NO_NETWORK;
 	case SMB2_STATUS_LOGON_FAILURE:
 	case SMB2_STATUS_ACCOUNT_RESTRICTION:
 	case SMB2_STATUS_ACCOUNT_DISABLED:
@@ -76,6 +77,26 @@ static SmbError lastError(struct smb2_context *smb2, const char *what, const cha
 	case SMB2_STATUS_ACCESS_DENIED: return SMB_ERR_ACCESS_DENIED;
 	}
 	return SMB_ERR_FAILED;
+}
+
+bool smb_network_ready(void)
+{
+	FILE *f = fopen("/proc/net/route", "r");
+	if (!f) return true;
+
+	// "Iface Destination Gateway ..." in hex; a default route has
+	// Destination 00000000.
+	char line[256];
+	bool ready = false;
+	fgets(line, sizeof(line), f); // header
+	while (!ready && fgets(line, sizeof(line), f)) {
+		char iface[32];
+		char destination[16];
+		if (sscanf(line, "%31s %15s", iface, destination) != 2) continue;
+		ready = strcmp(destination, "00000000") == 0 && strcmp(iface, "lo") != 0;
+	}
+	fclose(f);
+	return ready;
 }
 
 SmbSession *smb_connect(const Server *server, const char *share, int timeout_seconds, SmbError *out_error)

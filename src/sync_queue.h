@@ -57,6 +57,10 @@ void sync_queue_cancel(void);
 
 QueueMode sync_queue_mode(void);
 
+// True while the current run is waiting for the network to come up before
+// its first link (at most NETWORK_WAIT_MS, see sync_queue.c).
+bool sync_queue_waiting_network(void);
+
 // Position of the link currently being synced among the links synced by
 // this run (1-based) and their count -- for "Syncing 2/4".
 int sync_queue_sync_position(void);

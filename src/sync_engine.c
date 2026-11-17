@@ -275,7 +275,7 @@ static void startNextCopyFile(void)
 		SmbError error;
 		copy_file = smb_open_read(session, remote_path, &error);
 		if (!copy_file) {
-			if (error == SMB_ERR_UNREACHABLE) { // no answer at all: the connection is gone
+			if (error == SMB_ERR_UNREACHABLE || error == SMB_ERR_NO_NETWORK) { // no answer at all: the connection is gone
 				linkError("Connection lost");
 				finish(SYNC_STATE_DONE);
 				return;
