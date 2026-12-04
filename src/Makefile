@@ -67,7 +67,8 @@ PRODUCT = ../bin/$(PLATFORM)/$(TARGET).elf
 BUILD_DIR = build/$(PLATFORM)
 OBJ_DIR   = $(BUILD_DIR)/obj
 
-CC = $(CROSS_COMPILE)gcc
+CC  = $(CROSS_COMPILE)gcc
+CXX = $(CROSS_COMPILE)g++
 
 INCDIR = -I. -I$(NEXTUI_ALL)/common -I$(NEXTUI_PLATFORM) -I$(SMB2_DIR)/include
 
@@ -79,25 +80,50 @@ INCDIR = -I. -I$(NEXTUI_ALL)/common -I$(NEXTUI_PLATFORM) -I$(SMB2_DIR)/include
 # collide with another's, and so the two source dirs never collide with each
 # other despite both being reached through a variable prefix.
 
-LOCAL_SRC     = main.c ui.c sync_config.c link_state.c smb_client.c browse.c local_fs.c sync_engine.c sync_queue.c screens/links_list.c screens/link_detail.c
+# The business logic is C (gnu99); the UI is C++17, on the view and page
+# framework copied from nextui-music-player (ui/, input/, see
+# docs/ARCHITECTURE.md).
+LOCAL_SRC     = sync_config.c link_state.c smb_client.c browse.c local_fs.c sync_engine.c sync_queue.c \
+                ui_utils.c ui_theme.c ui_theme_utils.c ui_fonts.c ui_layers.c utf8.c
+CXX_SRC       = main.cpp screens/links_list_page.cpp screens/link_detail_page.cpp screens/link_view.cpp \
+                $(wildcard ui/*.cpp) $(wildcard ui/view/*.cpp) $(wildcard ui/page/*.cpp) $(wildcard input/*.cpp)
+
+# The screenshot driver (ui_shots.h) only exists in the desktop binary.
+ifeq ($(PLATFORM), desktop)
+LOCAL_SRC    += ui_shots.c
+SHOTS_CFLAGS  = -DUI_SHOTS
+endif
+
 VENDOR_SRC    = vendor/tomlc17/tomlc17.c
 COMMON_SRC    = utils.c api.c config.c scaler.c
 PLATFORM_SRC  = platform.c
 
 LOCAL_OBJS    = $(patsubst %.c,$(OBJ_DIR)/%.o,$(LOCAL_SRC))
+CXX_OBJS      = $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CXX_SRC))
 VENDOR_OBJS   = $(patsubst %.c,$(OBJ_DIR)/%.o,$(VENDOR_SRC))
 COMMON_OBJS   = $(patsubst %.c,$(OBJ_DIR)/ext/common/%.o,$(COMMON_SRC))
 PLATFORM_OBJS = $(patsubst %.c,$(OBJ_DIR)/ext/platform/%.o,$(PLATFORM_SRC))
-APP_OBJS      = $(LOCAL_OBJS) $(VENDOR_OBJS) $(COMMON_OBJS) $(PLATFORM_OBJS)
+APP_OBJS      = $(LOCAL_OBJS) $(CXX_OBJS) $(VENDOR_OBJS) $(COMMON_OBJS) $(PLATFORM_OBJS)
 
 ###########################################################
 # Compiler / linker flags
 
 MY_CFLAGS  = $(OPT)
 MY_CFLAGS += $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-MY_CFLAGS += -MMD -MP
+MY_CFLAGS += -MMD -MP $(SHOTS_CFLAGS)
+
+# The C++ flags are the C flags in C++17. The device toolchain is gcc 8.3,
+# hence C++17 rather than the C++23 of the music player.
+MY_CXXFLAGS  = $(filter-out -std=gnu99,$(MY_CFLAGS))
+MY_CXXFLAGS += -std=c++17 -fno-exceptions -fno-rtti
 
 MY_LDFLAGS = -lmsettings -L$(SMB2_BUILD)/lib -lsmb2
+
+# The device's own libstdc++ is not guaranteed to be as recent as the
+# toolchain's: link it in.
+ifneq ($(PLATFORM), desktop)
+MY_LDFLAGS += -static-libstdc++ -static-libgcc
+endif
 
 ###########################################################
 
@@ -107,11 +133,15 @@ all: $(PRODUCT)
 
 $(PRODUCT): $(APP_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(APP_OBJS) $(CFLAGS) $(MY_CFLAGS) -o $@ $(LDFLAGS) $(MY_LDFLAGS)
+	$(CXX) $(APP_OBJS) $(CFLAGS) $(MY_CXXFLAGS) -o $@ $(LDFLAGS) $(MY_LDFLAGS)
 
 $(OBJ_DIR)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) $(MY_CFLAGS) -o $@ $<
+
+$(CXX_OBJS): $(OBJ_DIR)/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) -c $(CFLAGS) $(MY_CXXFLAGS) -o $@ $<
 
 # tomlc17 needs C11 (static_assert); the later -std wins over MY_CFLAGS' gnu99.
 $(VENDOR_OBJS): $(OBJ_DIR)/%.o: %.c

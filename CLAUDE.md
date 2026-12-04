@@ -19,12 +19,18 @@ on the SD card (`Samba Sync.toml`, TOML format), edited from a computer.
 
 A **link** = one folder of an SMB share tied to one folder of the SD card.
 The UI is limited to two screens: the list of links (checked one by one when
-the pak opens, all of them synced with one press, progress shown in the list)
-and one link's detail (config, check, last sync and its errors).
+the pak opens, all of them synced with one press, progress shown in the list
+and its detail panel) and one link's detail (config, check, last sync and its
+errors), plus an options panel (Y) and the controls help (START).
 
 ## Technical stack
 
-- C, SDL2, shared NextUI API (`GFX_*`, `PAD_*`) via `workspace/all/common/`
+- C (gnu99) for the business logic, C++17 for the UI; SDL2, shared NextUI
+  API (`GFX_*`, `PAD_*`) via `workspace/all/common/`
+- UI: the view/page framework of nextui-music-player, copied into `src/ui/`
+  and `src/input/` and trimmed (C++17 for the gcc 8.3 device toolchain), with
+  the shared NextUI pak design system: teal accent `#1f7a8c` / deep
+  `#0a2a30`, Neutral grey for empty and error pages
 - [libsmb2](https://github.com/sahlberg/libsmb2) vendored as a submodule for
   the SMB2/3 client (static, Kerberos disabled, NTLM/guest only)
 - [tomlc17](https://github.com/cktan/tomlc17) copied into `src/vendor/tomlc17/`

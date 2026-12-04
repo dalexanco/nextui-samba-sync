@@ -40,9 +40,12 @@ separates the two roles strictly:
   ignored. In mirror mode, a local `.media` folder is therefore mirrored like any other.
 - **Add mode**: copies what is new or different, never deletes anything locally.
 - **Mirror mode**: additionally deletes, from the local folder, the files and subfolders absent from
-  the remote folder. Deletion is strictly limited to the link's local folder. No confirmation
-  screen: how many files would be deleted is shown on the link's detail screen after the check,
-  before the user starts the sync.
+  the remote folder. Deletion is strictly limited to the link's local folder. How many files would
+  be deleted is shown on the link's detail screen after the check, and **a sync that would delete
+  at least one local file asks first**: a confirm dialog names the link(s) and the number of files;
+  its own hint bar shows **A DELETE & SYNC** (confirms and starts the sync) and **B CANCEL**. A sync that deletes nothing starts at once. The
+  figures come from the last check; a link that was not checked, or whose check failed, counts for
+  none (its sync checks again, and deletes only once every copy succeeded).
 - **No text entry** on the console (unchanged since v1).
 
 ## Configuration (file)
@@ -132,7 +135,11 @@ renders as an empty box. Only `·`, `—`, `…`, curly quotes and accented lett
 
 ## Screens
 
-Two screens only: the list of links, and one link's detail.
+Two screens only: the list of links, and one link's detail. Both follow the shared NextUI pak
+design system (the look of nextui-music-player): a soft two-halo background in the pak's **teal**
+accent, the screen title in the heading font, rows as pills, accent pills for the status group and
+the button hints. Empty and error pages use the **Neutral** grey accent. Over either screen,
+**START** opens a controls help listing the keys of the page.
 
 ### 1. Main screen — list of links
 
@@ -142,29 +149,35 @@ after another.
 While checking:
 
 ```
-Samba Sync
-─────────────────────────────────────────
-▸ Roms GBA               [New]
-  Roms SNES              Checking…
-  Bios                   Waiting
-
-X  Check   Y  Details   B  Quit
+Samba Sync                                  [status]
+───────────────────────────────┬──────────────────────
+▸ Roms GBA               New   │   ┌────────────┐
+  Roms SNES        Checking…   │   │  (art tile) │
+  Bios               Waiting   │   └────────────┘
+                               │ MIRROR  NEW
+                               │ 4 files to copy · 1 to delete
+                               │ ━━━━━━━━━━━━━━━━━━━━━━
+                               │ Never synced      480.0 MB
+Y OPTIONS                                 B QUIT
 ```
 
 Check finished:
 
 ```
-Samba Sync
-─────────────────────────────────────────
-▸ Roms GBA               [New]
-  Roms SNES              Up to date
-  Bios                   Error: Server unreachable
-  Saves                  Config: share missing
-
-  Last sync: 18/09 at 18:42 · 1 failed
-
-X  Check   Y  Details   A  Sync   B  Quit
+Samba Sync                                  [status]
+───────────────────────────────┬──────────────────────
+▸ Roms GBA               New   │  (detail panel of
+  Roms SNES       Up to date   │   the focused link)
+• Bios                 Error   │
+  Saves              Invalid   │
+Y OPTIONS                           A SYNC  B QUIT
 ```
+
+**Detail panel** (right third, about the focused link): a generated art tile (teal, a folder with an
+arrow; grey with a gear for an invalid link), the **mode chip** (`MIRROR` / `ADD`) and the **state
+chip**, the state line (counts to copy and delete, the error in red, or the file being copied), a
+progress bar, then the last sync (or `3 / 4 files` while syncing) and the volume to copy (or the
+percentage). No panel on an empty list.
 
 **Waiting for the network**: every run (the check on open, X, a sync) first makes sure the device
 has a network route. If not — the pak opened right after boot or after waking from sleep, while
@@ -175,39 +188,49 @@ the run waits up to 30 s. Past that it goes ahead anyway and each link fails wit
 **Possible statuses of a link** (right-hand column):
 - `Waiting` — not checked yet.
 - `Checking…` — connecting and comparing.
-- `[New]` — there is something to sync (files to copy and/or, in mirror mode, to delete). **No
-  numbers here**: the detail (how many, what volume, how many deletions) is on screen 2, so the
-  list stays readable at a glance.
-- `Up to date` — nothing to copy or delete.
-- `Error: <short reason>` — the check failed (network, authentication, share or folder not found).
-  An invalid config shows its reason directly (`Config: …`).
+- `New` — there is something to sync (files to copy and/or, in mirror mode, to delete). **No
+  numbers on the row**: how many files is in the detail panel, the volume and the deletions on
+  screen 2, so the list stays readable at a glance.
+- `Up to date` — nothing to copy or delete (green).
+- `Error` — the check failed (network, authentication, share or folder not found); the reason is
+  in the detail panel, in red. An invalid config shows `Invalid`, its reason in the panel.
 - `Not checked` — checking was interrupted before reaching this link.
-- If this link's **last sync** failed (persisted state), a `!` marker is added before its name, even
+- If this link's **last sync** failed (persisted state), a red dot is added before its name, even
   when the current check succeeds — the detail is on screen 2.
 
 **Buttons**:
 - **A**: Sync everything (see flow below). Inactive until the check has finished, and when no valid
-  link exists.
-- **X**: re-reads `Samba Sync.toml` (so edits made while the pak is running are picked up) then
-  checks every link again.
-- **Y**: opens the selected link's detail → screen 2.
+  link exists. When mirror links would delete local files, a confirm dialog first gives the total
+  and each link with its count (`Roms GBA (1), Saves (3)`); A DELETE & SYNC confirms, B CANCEL goes
+  back to the list.
+- **Y**: opens the **options** of the selected link, a panel over the dimmed list: **Link details**
+  (→ screen 2) and, when no check or sync runs, **Check every link again**, which re-reads
+  `Samba Sync.toml` (so edits made while the pak is running are picked up) then checks every link
+  again. A runs the chosen option, B closes the panel.
+- **X**: checks every link again too, as a shortcut (not shown in the hint bar, which holds three
+  actions at most, but listed in the START help).
 - **B**: quits the pak (during a check: interrupts it, then quits).
+- **START**: the controls help.
 
-**Footer**: date of the last sync (across all links) and how many links failed it.
+**Empty states**: no `Samba Sync.toml`, an unreadable one (the parser's message, with its line, in
+red) or a file with no link show a centred message with a gear, on the grey Neutral page, with
+`X RELOAD` and `B QUIT`.
+
+**No network**: when every valid link failed its check and the device has no network route, the
+list gives way to a `No network` state; **A RETRY** checks every link again.
 
 ### "Sync everything" flow
 
 The sync runs **on the main screen**, with no dedicated progress screen:
 
 ```
-Syncing 2/4
-─────────────────────────────────────────
-  Roms GBA               [Done]
-▸ Roms SNES                                   62%
-  Bios                   Waiting
-  Saves                  Config: share missing
-
-B  Cancel
+Syncing 2/4                                 [status]
+───────────────────────────────┬──────────────────────
+  Roms GBA              Done   │  (panel of the link being
+▸ Roms SNES              62%   │   synced: SYNCING chip,
+  Bios               Waiting   │   current file, progress
+  Saves              Invalid   │   bar, 2 / 4 files  62 %)
+START CONTROLS                            B CANCEL
 ```
 
 - Valid links are processed **in sequence**, in file order. Links with a config error are skipped.
@@ -215,13 +238,14 @@ B  Cancel
 - For each link: connect → remote listing → comparison with the local side (redone right before
   copying, so mirror deletions rest on an up-to-date diff) → copy file by file → **in mirror mode**,
   deletions last, only if every copy succeeded.
-- The active link's line shows only its **progress by volume**: the percentage of the data left to
+- While a sync runs, the detail panel follows the link being synced: its file count and the file
+  being copied. The active link's line shows only its **progress by volume**: the percentage of the data left to
   copy that has been transferred. The number of files says little about the time left when file
   sizes vary; the volume does. Deletions transfer nothing, so they are left out of the percentage:
   during mirror mode's deletion phase the line stays at `100%`.
-- When a link finishes, its line says whether it worked, not how much it moved: `[Done]`,
-  `Up to date` if there was nothing to do, `Partial · K errors` if some files failed, or
-  `Error: <reason>`. The counts are on screen 2, next to the errors that explain them.
+- When a link finishes, its line says whether it worked, not how much it moved: `Done`,
+  `Up to date` if there was nothing to do, `Partial` if some files failed (the panel says how
+  many), or `Failed` (the panel gives the reason). The counts are on screen 2, next to the errors that explain them.
 - **A failure does not interrupt the queue**: the error is recorded and the next link starts.
 - **The device does not auto-sleep during a sync**: nobody touches the buttons while it runs, and
   NextUI's screen timeout would otherwise suspend the device mid-transfer (Wi-Fi down, session dead
@@ -230,15 +254,16 @@ B  Cancel
   mirror deletions already done are not undone, the remaining ones are not performed. The current
   link and the following ones are marked `Cancelled`.
 - End of the queue: the title shows "Sync finished", each link's persisted state is updated, and the
-  screen's normal buttons return (A syncs again, X re-checks, Y details).
+  screen's normal buttons return (A syncs again, Y options).
 
 ### 2. Link detail screen
 
-Reached with **Y** from the main screen, outside a running sync.
+Reached with **Y → Link details** from the main screen, outside a running sync.
 
 ```
-Roms GBA
+Roms GBA                                    [status]
 ─────────────────────────────────────────
+MIRROR  NEW                                    1 / 5
 Check       12 new (340 MB)
             3 to delete (1.1 GB)
             -800 MB on the SD card
@@ -255,14 +280,15 @@ Remote      Roms/GBA
 Local       Roms/Game Boy Advance (GBA)
 Mode        Mirror
 
-A  Retry   B  Back
+START CONTROLS                    A RETRY  B BACK
 ```
 
 The check and the last sync come first: they are what the screen is opened for, and the
 configuration is reference material that would otherwise push the figures off the bottom.
 
-Each line sits on a black pill, like the lines of screen 1: the background colour is a NextUI theme
-setting, so text placed directly on it would have no guaranteed contrast.
+The mode and state chips come first, with the link's position. Labels are in the secondary colour,
+values in the primary one, errors in red. The text sits on the pak's own dark background, which does
+not follow the NextUI theme, so its contrast holds.
 
 A value too long for one line **wraps onto several lines** rather than being cut off, its
 continuation aligned under the value column — paths and error messages are routinely long.
@@ -274,12 +300,13 @@ continuation aligned under the value column — paths and error messages are rou
     replaces, minus what is deleted. Negative when mirror mode frees more than it brings in.
 
   Otherwise: the error encountered, or the config error. After a sync the check is stale: the line
-  shows "stale, press X to re-check" rather than a wrong number.
+  shows "stale, check every link again from the options" rather than a wrong number.
 - **Last sync**: date, status (succeeded / partial / failed / cancelled / never), copied and deleted
   counters (one per line), and the list of errors (link-wide error, or per-file errors). The screen
   scrolls (up/down); the list is limited to the first 50 errors, with the total still shown.
 - **Configuration**: read-only recap of what the file says.
-- **A**: syncs **this link alone**, whatever its check or last sync said — this is how a failed
+- **A**: syncs **this link alone** — after the same confirm dialog when its check found local files
+  to delete in mirror mode — whatever its check or last sync said; this is how a failed
   sync is retried, without re-running every other link. Labelled `Retry` when the last sync failed,
   `Sync` otherwise; absent for a link with a config error, or while the check is still running.
   The sync runs on the main screen, exactly like "Sync everything" with a single link (`Syncing 1/1`,

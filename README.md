@@ -18,13 +18,16 @@ card out.
 
 ## Screenshots
 
-Captured on a TrimUI Brick (tg5040) running the pak against a real SMB share.
+Captured from the desktop build (1024×768, the Brick's resolution) against a
+test SMB share. Every screen, before and after the redesign, is in
+[docs/redesign/](docs/redesign/).
 
 ![The list of links, each with its status](docs/screenshots/main-screen.png) ![A link syncing, showing its progress in percent](docs/screenshots/sync-running.png) ![A link's detail screen with its last sync](docs/screenshots/link-detail-screen.png)
 
-Left to right: **the links after a sync**, each with its status — **a sync
-running**, the active link showing the share of data transferred — **one
-link's detail**, its check, its last sync and, if any, the files that failed.
+Left to right: **the links after a sync**, each with its status and, on the
+right, the detail panel of the selected link — **a sync running**, the panel
+following the link being synced — **one link's detail**, its check, its last
+sync and, if any, the files that failed.
 
 ## Contents
 
@@ -175,27 +178,34 @@ The pak has two screens.
 Checking starts as soon as the pak opens, one link after another. Opened
 right after boot or after waking the device, the pak first waits for Wi-Fi
 (title "Waiting for network…", 30 s at most) instead of failing every link.
-Each line shows the link name and its status (the mode is on the detail screen):
+The look follows the NextUI pak design system shared with
+nextui-music-player: a teal background with two soft halos, large title,
+accent pills for the status and the button hints (grey for empty and error
+pages). Each line shows the link name and its status; the **detail panel** on
+the right shows the selected link: its mode (`MIRROR` / `ADD`) and state
+chips, what the state means, a progress bar and its last sync.
 
 | Status                          | Meaning                                       |
 |---------------------------------|-----------------------------------------------|
 | `Waiting` / `Checking…`         | Waiting its turn / being checked              |
-| `[New]`                         | Something to sync — counts are on the detail screen |
+| `New`                           | Something to sync — counts are in the panel and on the detail screen |
 | `Up to date`                    | Nothing to copy or delete                     |
-| `[Done]`                        | Synced — counts are on the detail screen       |
-| `Partial · K errors`            | Synced, but some files failed                 |
-| `Error: …`                      | The check failed (network, credentials, path) |
-| `Config: …`                     | The file is wrong for this link               |
+| `Done`                          | Synced — counts are on the detail screen       |
+| `Partial`                       | Synced, but some files failed                 |
+| `Error` / `Failed`              | The check / the sync failed — the reason is in the panel, in red |
+| `Invalid`                       | The file is wrong for this link — the reason is in the panel |
 
-A `!` before the name means this link's **last sync** failed or was partial.
-The bottom line shows when the last sync ran and how many links failed.
+A red dot before the name means this link's **last sync** failed or was
+partial. With no network at all, the list gives way to a "No network" page;
+**A** retries.
 
 | Button | Action                                                           |
 |--------|------------------------------------------------------------------|
 | **A**  | Sync everything — all valid links, in order                      |
-| **X**  | Re-read the file and check again                                 |
-| **Y**  | Open the selected link's detail                                  |
+| **Y**  | Options: the selected link's detail, or re-read the file and check again |
+| **X**  | Re-read the file and check again (shortcut, listed in the START help) |
 | **B**  | Quit, or cancel during a sync                                    |
+| **START** | The controls help of the screen                               |
 
 ### Running a sync
 
@@ -212,7 +222,8 @@ still works), so a long transfer isn't cut off by the screen timeout.
 
 ### Detail screen
 
-Press **Y** on a link. It shows, in this order: the result of the last check,
+Press **Y** on a link, then **Link details**. Under the mode and state chips,
+it shows, in this order: the result of the last check,
 the last sync, and the link's configuration.
 
 The check gives one figure per line — files to copy and their volume, files to
@@ -235,13 +246,16 @@ happens on the main screen, like a full sync with a single link.
 | **Mirror** (`"mirror"`)    | yes                          | yes                                         |
 
 In **Mirror** mode the local folder becomes an exact copy of the remote
-folder. Deletions:
+folder. When the check found local files to delete, pressing **A** (on the
+list or on a link's detail) first shows a confirm dialog with the links and
+how many files they would lose: **A DELETE & SYNC** goes ahead, **B CANCEL**
+stops. Deletions:
 
 - **only** affect that link's destination folder, never anything outside it;
 - happen **only after** every file copied successfully — if any file failed,
   nothing is deleted;
 - are counted on the link's detail screen after a check, before you start the
-  sync (the main screen only shows `[New]`).
+  sync (the main screen only shows `New`).
 
 Files are compared by **name and size**: a remote file modified without any
 size change is not re-copied.
@@ -301,6 +315,7 @@ If you cloned without `--recursive`, fetch libsmb2 with
 | `sh build-tg5050.sh`             | Same for the TrimUI Smart Pro                                 |
 | `sh build-desktop.sh`            | Builds and runs the pak on your machine (Linux/macOS)         |
 | `sh build-desktop.sh --build`    | Build only, don't run                                         |
+| `make -C test`                   | Host tests of the UI layout and pixel maths                   |
 
 The binary is written to `bin/<platform>/sambasync.elf`. libsmb2 is built
 once per platform into `lib/build/`.
@@ -316,8 +331,10 @@ docker run -d -p 1445:445 -v "$PWD/testshare:/share" dperson/samba \
 
 ```
 src/
-  main.c            main loop and screen transitions
-  screens/          the two screens (links_list, link_detail)
+  main.cpp          start-up, then the page stack
+  screens/          the two screens, as C++ pages (links_list_page, link_detail_page)
+  ui/, input/       UI framework (views, pages, input) from nextui-music-player, C++17
+  ui_theme*.c       colour roles and the teal / Neutral accents
   sync_config.c     reads Samba Sync.toml
   link_state.c      last sync result, per link
   sync_queue.c      runs the check or the sync across links
@@ -339,6 +356,8 @@ lib/
 ## Credits and licenses
 
 - Inspired by [nextui-gift-code](https://github.com/dalexanco/nextui-gift-code).
+- UI framework (views, pages, input, theme) and design system copied from
+  nextui-music-player, adapted to C++17.
 - SMB client: [libsmb2](https://github.com/sahlberg/libsmb2) by Ronnie
   Sahlberg, LGPL-2.1, statically linked.
 - TOML parser: [tomlc17](https://github.com/cktan/tomlc17) by CK Tan, MIT,

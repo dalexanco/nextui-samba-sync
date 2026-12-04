@@ -14,10 +14,23 @@ nextui-samba-sync/
   .nextui-workspace          (symlink)
   src/
     Makefile
-    main.c
-    screens/
-      links_list.c/.h        (screen 1)
-      link_detail.c/.h       (screen 2)
+    main.cpp                 (start-up, then PageStack::run)
+    screens/                 (C++ pages)
+      links_list_page.*      (screen 1, with the detail panel and the options)
+      link_detail_page.*     (screen 2)
+      link_view.*            (how a link's state reads; the queue ticker)
+    ui/                      (UI framework from nextui-music-player, C++17)
+      view/                  (views: text, list rows, screen frame, panels,
+                              chips, dialogs, compositor, ...)
+      page/                  (page stack, frame loop, list controller)
+      choice_options_page.*  (the Y options panel)
+      controls_help_page.*   (the START help)
+      confirm_dialog_page.*  (the confirmation before a sync that deletes)
+    input/                   (pad events, button detector, START handler)
+    ui_theme*.c, ui_fonts.c, ui_layers.c, utf8.c   (C, from the same source)
+    ui_utils.c/.h            (truncation, byte formatting, framework constants)
+    ui_shots.c/.h            (desktop-only screenshot driver)
+    span_compat.hpp          (std::span stand-in for C++17)
     sync_config.c/.h         (reads Samba Sync.toml)
     link_state.c/.h          (persisted last sync)
     sync_queue.c/.h          (check / sync queue)
@@ -25,7 +38,6 @@ nextui-samba-sync/
     smb_client.c/.h          (libsmb2 wrapper)
     local_fs.c/.h            (listing and creation on the SD side)
     browse.c/.h              (BrowseFileEntry + path helpers)
-    ui.c/.h                  (shared rendering helpers)
     vendor/tomlc17/          (vendored TOML parser, see VENDORED.md)
   lib/
     libsmb2/                 (git submodule)
@@ -76,12 +88,34 @@ slugifies the same way. `error=` lines carry the reason then the path,
 separated by a tab (reasons never contain one, paths may contain anything
 else); at most 50 are kept, `errors=` gives the real total.
 
-## Screen state machine
+## UI: pages on the music player's framework
 
-Two screens (`enum Screen` in `main.c`), each exposing `input(&dirty)` /
-`render(screen, show_setting)` — a `switch`, no vtable. The render loop is
-"dirty"-gated: only `LinksList_input()` advances the queue, so a check in
-progress naturally pauses while screen 2 is open.
+The business logic is C and does not know about the UI. The UI is C++17, on
+the view and page framework of nextui-music-player, copied into `src/ui/`,
+`src/input/` and the `ui_*` C files, then trimmed (see "UI framework" below).
+
+- `main.cpp` initialises NextUI, the theme and the fonts, starts the first
+  check, then hands over to `PageStack::run(LinksListPage, …)` until the pak
+  quits.
+- A **page** (`UiPageImpl`) lays out views and handles button events; the
+  stack keeps the open pages: `LinksListPage` at the bottom,
+  `LinkDetailPage` (opened for a result: `true` = sync this link alone),
+  `ChoiceOptionsPage` for Y, `ControlsHelpPage` for START and
+  `ConfirmDialogPage` before a sync that would delete local files (dialogs
+  over a dimmed snapshot of the page under it). The count comes from the last
+  check (`describePendingDeletes()` in `screens/link_view.cpp`); the dialog
+  only gates the start of the sync, which still checks again and deletes
+  only once every copy succeeded.
+- The **frame loop** (`ui/page/page_stack_loop.cpp`): pad, input events,
+  power management, the per-frame hook, the top page's tick, layout,
+  composition, present. The compositor redraws only the views that changed:
+  most frames present nothing.
+- The **sync queue** ticks in the per-frame hook (`QueueTicker::tick`),
+  whichever page is on top, so a sync goes on under the help or the options.
+  The detail page pauses it while open, as screen 2 always did. Screens
+  re-read the queue when `QueueTicker::getGeneration()` changes, at most 4
+  times a second during a sync: whatever goes into rendering does not go into
+  the transfer.
 
 ## Key modules
 
@@ -154,18 +188,33 @@ failure also logs its own message and NT status to stderr, i.e. `sambasync.txt`.
 `BROWSE_MAX_FILES` is an explicit error: a truncated listing would, in Mirror
 mode, delete files that do exist remotely.
 
-### `ui.c/.h`
+### UI framework (`ui/`, `input/`)
 
-Shared rendering helpers. `UI_fitText()` truncates on UTF-8 boundaries, unlike
-NextUI's `GFX_truncateText()`, which drops 4 bytes at a time and can cut an
-accented letter in half.
+Copied from nextui-music-player (pinned in the commit that copies it), then
+adapted in its own commit:
 
-Text is always laid on a pill (`ASSET_BLACK_PILL`): the background color is a
-NextUI theme setting (`COLOR_BACKGROUND`), so text laid straight on the
-background has no guaranteed contrast.
+- **C++17**: the device toolchain is gcc 8.3; the music player builds C++23
+  with zig. `std::span` became `compat::span` (`span_compat.hpp`), the
+  `requires` clause a `static_assert`, defaulted `operator==` hand-written,
+  `contains`/`erase_if` their C++17 forms.
+- **Sources**: the pak has one accent/deep pair of its own, teal `#1f7a8c` /
+  `#0a2a30`, and Neutral (`#5b5b66` / `#1c1c22`) for empty and error pages.
+  The art tile gets a pictogram of its own (a folder with an arrow).
+- **Left out**: the player, the radio, podcasts and audiobooks, the legacy
+  modules, toasts, the quit dialog, USB earphone keys, the art cache and the
+  art fade (a link has no image), the icon PNGs (the empty state draws the
+  gear pictogram instead), HDMI output switching.
+- **Help**: each page returns its own `PageHelp` (`ui/help.hpp`) instead of a
+  help id in the music player's table.
+
+Colours are **roles** (`ui_theme.h`), resolved from the NextUI theme; a page
+gives its source, and the stack sets the accent of the status and hint pills
+and the two-halo background (`source_gradient.cpp`, rendered once per source
+and cached).
 
 Font constraint: `font2.ttf` contains neither `✔` nor `✘`, and neither shipped
-font has `⟳`, `🗑` or `⚠`. States are therefore spelled out in words.
+font has `⟳`, `🗑` or `⚠`. States are spelled out in words; the failure
+marker is a drawn dot.
 
 ## SMB client: why libsmb2
 
@@ -187,7 +236,11 @@ build step), see `VENDORED.md` for the pinned commit. Chosen over tomlc99,
 whose README declares the library obsolete.
 
 It uses `static_assert` (C11): the Makefile applies `-std=gnu11` to it through
-a dedicated rule, the rest of the pak staying on `-std=gnu99`.
+a dedicated rule, the rest of the C staying on `-std=gnu99`. The C++ files
+build with `-std=c++17 -fno-exceptions -fno-rtti`, and the binary links with
+g++; on the device, libstdc++ and libgcc are linked statically
+(`-static-libstdc++ -static-libgcc`), so the pak does not depend on the
+firmware's C++ runtime.
 
 ## Build & cross-compilation
 
@@ -203,10 +256,17 @@ native macOS build, which then fails to link against the system GSS.
 
 ## Test strategy
 
-- `build-desktop.sh` as the main iteration tool.
+- `build-desktop.sh` as the main iteration tool. The desktop binary carries a
+  screenshot driver (`SAMBASYNC_SHOTS`, see `src/ui_shots.h`);
+  `docs/redesign/capture.sh` replays the screens against a test share and
+  saves them in `docs/redesign/`.
 - A throwaway Samba Docker container to test real SMB, e.g.:
   `docker run -d -p 1445:445 -v $(pwd)/share:/share dperson/samba -u "tester;secret" -s "Roms;/share;yes;no;no;tester" -p`
-- No automated tests in the repo (as in gift-code). The sync modules have no
+- Host tests of the UI framework's pure maths (`test/`, from
+  nextui-music-player: side and detail panel layout, options panel layout,
+  rounded rectangles, the source gradient): `make -C test`. They need the
+  SDL headers, not the library.
+- No tests of the sync modules in the repo (as in gift-code). The sync modules have no
   SDL dependency, though, so they can be driven from a small command-line
   harness (stubs for `defines.h`/`api.h`/`utils.h`), which covers checking,
   syncing, errors, Mirror and cancellation without any UI.
